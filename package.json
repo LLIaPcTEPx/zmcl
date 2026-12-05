@@ -11,6 +11,7 @@
     "dist:win": "electron-builder --win nsis"
   },
   "dependencies": {
+    "@xmcl/installer": "6.1.2",
     "minecraft-launcher-core": "^3.18.2"
   },
   "devDependencies": {
@@ -21,8 +22,20 @@
   "build": {
     "appId": "ru.zakam.zmcl",
     "productName": "Zakam Minecraft Launcher",
-    "files": ["src/**/*", "index.html", "package.json", "node_modules/**/*"],
-    "win": { "target": ["nsis"] },
-    "nsis": { "oneClick": false, "allowToChangeInstallationDirectory": true }
+    "files": [
+      "src/**/*",
+      "index.html",
+      "package.json",
+      "node_modules/**/*"
+    ],
+    "win": {
+      "target": [
+        "nsis"
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true
+    }
   }
 }

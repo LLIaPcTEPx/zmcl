@@ -1,10 +1,14 @@
-const { app, BrowserWindow, ipcMain, shell, dialog, clipboard } = require('electron');
+const { app, BrowserWindow, ipcMain, shell, dialog, clipboard, safeStorage } = require('electron');
 const path = require('node:path');
+const { randomUUID } = require('node:crypto');
 const fs = require('node:fs');
 const os = require('node:os');
 const { execFile } = require('node:child_process');
 const { promisify } = require('node:util');
 const { Client, Authenticator } = require('minecraft-launcher-core');
+const { fetchJavaRuntimeManifest, installJavaRuntimeTask, JavaRuntimeTargetType } = require('@xmcl/installer');
+const { searchContent, createLoader, resolveContentDownload, validCategories } = require('./profile-services');
+const { registerProfileHandlers } = require('./profile-handlers');
 
 const execFileAsync = promisify(execFile);
 const GAME_ROOT = process.platform === 'win32'
@@ -13,12 +17,16 @@ const GAME_ROOT = process.platform === 'win32'
 const LOG_ROOT = path.join(GAME_ROOT, 'logs');
 const LAUNCHER_LOG = path.join(LOG_ROOT, 'launcher.log');
 const SETTINGS_FILE = path.join(GAME_ROOT, 'settings.json');
+const PROFILES_FILE = path.join(GAME_ROOT, 'profiles.json');
+const PROFILES_ROOT = path.join(GAME_ROOT, 'instances');
+const MODRINTH_API = 'https://api.modrinth.com/v2';
+const CURSEFORGE_API = 'https://api.curseforge.com/v1';
 const MANIFEST_URL = 'https://piston-meta.mojang.com/mc/game/version_manifest_v2.json';
 const MAX_LOG_BYTES = 1024 * 1024;
 let mainWindow;
 let launching = false;
 let recentLogLines = [];
-let savedSettings = { javaPath: 'java' };
+let savedSettings = { javaPath: 'java', searchSource: 'both', curseForgeApiKey: '' };
 let runDetails = { javaVersion: 'Не проверена', version: '—', memory: '—', lastExit: 'Пока нет запусков' };
 let manifestCache;
 let javaInfoCache;
@@ -35,6 +43,10 @@ function readSettings() {
   try {
     const parsed = JSON.parse(fs.readFileSync(SETTINGS_FILE, 'utf8'));
     if (typeof parsed.javaPath === 'string' && parsed.javaPath.trim()) savedSettings.javaPath = parsed.javaPath;
+    if (['modrinth', 'curseforge', 'both'].includes(parsed.searchSource)) savedSettings.searchSource = parsed.searchSource;
+    if (parsed.curseForgeApiKeyEncrypted && safeStorage.isEncryptionAvailable()) {
+      savedSettings.curseForgeApiKey = safeStorage.decryptString(Buffer.from(parsed.curseForgeApiKeyEncrypted, 'base64'));
+    }
   } catch {
     // A missing or malformed settings file is safely replaced with defaults.
   }
@@ -42,7 +54,11 @@ function readSettings() {
 
 function writeSettings() {
   ensurePaths();
-  fs.writeFileSync(SETTINGS_FILE, JSON.stringify(savedSettings, null, 2));
+  const persisted = { javaPath: savedSettings.javaPath, searchSource: savedSettings.searchSource };
+  if (savedSettings.curseForgeApiKey && safeStorage.isEncryptionAvailable()) {
+    persisted.curseForgeApiKeyEncrypted = safeStorage.encryptString(savedSettings.curseForgeApiKey).toString('base64');
+  }
+  fs.writeFileSync(SETTINGS_FILE, JSON.stringify(persisted, null, 2));
 }
 
 function redact(text) {
@@ -132,6 +148,42 @@ function getInstalledVersions() {
     .sort((a, b) => b.localeCompare(a, undefined, { numeric: true }));
 }
 
+function readProfiles() {
+  try {
+    const data = JSON.parse(fs.readFileSync(PROFILES_FILE, 'utf8'));
+    return Array.isArray(data) ? data : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveProfiles(profiles) {
+  ensurePaths();
+  fs.writeFileSync(PROFILES_FILE, JSON.stringify(profiles, null, 2));
+}
+
+function getProfile(profileId) {
+  if (!/^[a-f0-9-]{16,40}$/i.test(String(profileId || ''))) throw new Error('Сборка не найдена.');
+  const profile = readProfiles().find((item) => item.id === profileId);
+  if (!profile) throw new Error('Сборка не найдена.');
+  return profile;
+}
+
+function profileDirectory(profileId) {
+  const target = path.resolve(PROFILES_ROOT, profileId);
+  const relative = path.relative(PROFILES_ROOT, target);
+  if (!relative || relative.startsWith('..') || path.isAbsolute(relative)) throw new Error('Некорректный путь к сборке.');
+  return target;
+}
+
+function ensureProfileDirectories(profileId) {
+  const root = profileDirectory(profileId);
+  for (const folder of ['mods', 'resourcepacks', 'shaderpacks', 'config', 'saves', 'screenshots', 'logs']) {
+    fs.mkdirSync(path.join(root, folder), { recursive: true });
+  }
+  return root;
+}
+
 function parseJavaMajor(text) {
   const version = String(text).match(/version\s+"([^"]+)"/i)?.[1];
   if (!version) return null;
@@ -150,26 +202,95 @@ async function inspectJava(javaPath = savedSettings.javaPath) {
   return javaInfoCache;
 }
 
+function fallbackJavaMajor(version) {
+  const match = String(version).match(/^1\.(\d+)(?:\.(\d+))?/);
+  if (!match) return 21;
+  const minor = Number(match[1]);
+  const patch = Number(match[2] || 0);
+  if (minor > 20 || (minor === 20 && patch >= 5)) return 21;
+  if (minor >= 18) return 17;
+  if (minor === 17) return 16;
+  return 8;
+}
+
 async function requiredJavaMajor(version) {
   try {
     const manifest = manifestCache || await (await fetch(MANIFEST_URL, { signal: AbortSignal.timeout(15_000) })).json();
     manifestCache = manifest;
     const entry = manifest.versions.find((item) => item.id === version);
-    if (!entry?.url) return null;
+    if (!entry?.url) return fallbackJavaMajor(version);
     const response = await fetch(entry.url, { signal: AbortSignal.timeout(15_000) });
-    if (!response.ok) return null;
+    if (!response.ok) return fallbackJavaMajor(version);
     const detail = await response.json();
-    if (Number(detail.javaVersion?.majorVersion)) return Number(detail.javaVersion.majorVersion);
-    const match = version.match(/^1\.(\d+)(?:\.(\d+))?/);
-    const minor = Number(match?.[1] || 0);
-    const patch = Number(match?.[2] || 0);
-    if (minor > 20 || (minor === 20 && patch >= 5)) return 21;
-    if (minor >= 18) return 17;
-    if (minor === 17) return 16;
-    return 8;
+    return Number(detail.javaVersion?.majorVersion) || fallbackJavaMajor(version);
   } catch {
-    return null;
+    return fallbackJavaMajor(version);
   }
+}
+
+function runtimeTargetForMajor(major) {
+  if (major <= 8) return JavaRuntimeTargetType.Legacy;
+  if (major <= 16) return JavaRuntimeTargetType.Alpha;
+  if (major <= 17) return JavaRuntimeTargetType.Beta;
+  if (major <= 21) return JavaRuntimeTargetType.Gamma;
+  return JavaRuntimeTargetType.Delta;
+}
+
+function findRuntimeExecutable(destination) {
+  const names = process.platform === 'win32' ? ['bin/java.exe', 'bin/javaw.exe'] : ['bin/java', 'Contents/Home/bin/java'];
+  return names.map((name) => path.join(destination, name)).find((candidate) => fs.existsSync(candidate));
+}
+
+async function installManagedJava(major) {
+  const target = runtimeTargetForMajor(major);
+  send('launcher:progress', { stage: 'java-install', message: `Скачиваем официальную Java ${major}…`, percent: 2, detail: 'Загружаем runtime с серверов Mojang' });
+  appendLog('JAVA INSTALL', `Скачиваем официальный Mojang runtime: Java ${major} (${target})`);
+  const manifest = await fetchJavaRuntimeManifest({ target });
+  const safeVersion = String(manifest.version?.name || target).replace(/[^A-Za-z0-9._-]/g, '_');
+  const destination = path.join(GAME_ROOT, 'runtime', target, safeVersion);
+  const existing = findRuntimeExecutable(destination);
+  if (existing) {
+    const installed = await inspectJava(existing);
+    if (installed.ok && installed.major === major) return existing;
+  }
+  const task = installJavaRuntimeTask({ manifest, destination, concurrency: 8 });
+  await task.startAndWait({
+    onStart: (current) => send('launcher:progress', { stage: 'java-install', message: `Устанавливаем Java ${major}…`, percent: 5, detail: current.path || 'Подготовка файлов runtime' }),
+    onUpdate: (current) => {
+      const percent = current.total > 0 ? Math.min(96, 5 + Math.round(current.progress / current.total * 90)) : undefined;
+      send('launcher:progress', { stage: 'java-install', message: `Скачиваем Java ${major}…`, percent, detail: `${(current.progress / 1024 / 1024).toFixed(0)} / ${(current.total / 1024 / 1024).toFixed(0)} МБ` });
+    },
+    onFailed: (_current, error) => appendLog('JAVA INSTALL ERROR', error?.stack || error?.message || String(error))
+  });
+  const executable = findRuntimeExecutable(destination);
+  if (!executable) throw new Error(`Java ${major} скачалась, но не найден исполняемый файл runtime в ${destination}.`);
+  const installed = await inspectJava(executable);
+  if (!installed.ok || installed.major !== major) {
+    throw new Error(`Установленный runtime не прошёл проверку: ${installed.raw || installed.version}`);
+  }
+  appendLog('JAVA INSTALL', `Runtime установлен и проверен: ${installed.version}; ${executable}`);
+  return executable;
+}
+
+async function ensureJavaForVersion(version) {
+  const requiredMajor = await requiredJavaMajor(version);
+  let java = await inspectJava(savedSettings.javaPath);
+  appendLog('JAVA', java.ok ? `${java.version}; путь: ${java.path}; для Minecraft ${version} нужна Java ${requiredMajor}` : `Системная Java не найдена по пути ${java.path}: ${java.raw}`);
+  if (!java.ok || java.major !== requiredMajor) {
+    const reason = !java.ok ? 'Java не найдена' : `обнаружена Java ${java.major || 'неизвестной версии'}, нужна Java ${requiredMajor}`;
+    appendLog('JAVA INSTALL', `${reason}. Автоматически устанавливаем официальный Mojang runtime.`);
+    send('launcher:progress', { stage: 'java-install', message: `Нужна Java ${requiredMajor} — скачиваем…`, percent: 1, detail: `Текущая Java: ${java.version}` });
+    const managedPath = await installManagedJava(requiredMajor);
+    savedSettings.javaPath = managedPath;
+    writeSettings();
+    java = await inspectJava(managedPath);
+    if (!java.ok || java.major !== requiredMajor) {
+      throw new Error(`После установки не удалось проверить Java ${requiredMajor}: ${java.raw || java.version}`);
+    }
+    appendLog('JAVA INSTALL', `Установлена и выбрана ${java.version}: ${managedPath}`);
+  }
+  runDetails.javaVersion = java.version;
+  return savedSettings.javaPath;
 }
 
 async function getDiagnostics() {
@@ -213,7 +334,6 @@ function createWindow() {
   mainWindow.loadFile(path.join(__dirname, '..', 'index.html'));
 }
 
-readSettings();
 ipcMain.handle('launcher:get-state', async () => ({
   root: GAME_ROOT,
   installed: getInstalledVersions(),
@@ -261,12 +381,21 @@ ipcMain.handle('launcher:reset-java', () => {
   return { javaPath: 'java' };
 });
 
+registerProfileHandlers({
+  ipcMain, dialog, shell, getMainWindow: () => mainWindow, GAME_ROOT, PROFILES_FILE, PROFILES_ROOT,
+  readProfiles, saveProfiles, getProfile, ensureProfileDirectories, savedSettings,
+  writeSettings, searchContent, createLoader, resolveContentDownload, validCategories,
+  ensureJavaForVersion, appendLog, send, safeStorage
+});
+
 ipcMain.handle('launcher:launch', async (_event, settings) => {
   if (launching) throw new Error('Игра уже запускается. Подожди немного.');
   const nickname = String(settings?.nickname || '').trim();
-  const version = String(settings?.version || '').trim();
-  const versionType = String(settings?.versionType || 'release');
+  const profile = settings?.profileId ? getProfile(String(settings.profileId)) : null;
+  const version = profile ? profile.minecraftVersion : String(settings?.version || '').trim();
+  const versionType = profile ? 'release' : String(settings?.versionType || 'release');
   const memoryGB = Number(settings?.memory);
+  const gameDirectory = profile ? ensureProfileDirectories(profile.id) : GAME_ROOT;
   if (!/^[A-Za-z0-9_]{3,16}$/.test(nickname)) throw new Error('Ник должен содержать от 3 до 16 латинских букв, цифр или символов _.');
   if (!/^[A-Za-z0-9][A-Za-z0-9._+-]{0,31}$/.test(version)) throw new Error('Выбери корректную версию Minecraft.');
   if (!['release', 'snapshot', 'old_beta', 'old_alpha'].includes(versionType)) throw new Error('Этот тип версии не поддерживается.');
@@ -279,31 +408,18 @@ ipcMain.handle('launcher:launch', async (_event, settings) => {
   appendLog('SESSION', `Запуск Minecraft ${version}; игрок ${nickname}; память ${memoryGB} ГБ`);
   send('launcher:progress', { stage: 'downloading', message: `Подготовка Minecraft ${version}…`, percent: 0 });
 
-  const java = await inspectJava(savedSettings.javaPath);
-  runDetails.javaVersion = java.version;
-  appendLog('JAVA', java.ok ? `${java.version}; путь: ${java.path}` : `Java не найдена по пути ${java.path}: ${java.raw}`);
-  send('launcher:diagnostics', await getDiagnostics());
-  if (!java.ok) {
+  let javaPath;
+  try {
+    javaPath = await ensureJavaForVersion(version);
+    send('launcher:diagnostics', await getDiagnostics());
+  } catch (error) {
     launching = false;
-    runDetails.lastExit = 'Ошибка: Java не найдена';
-    const message = `Не найдена Java по пути «${java.path}». Установи Java или укажи java.exe в разделе «Тех. журнал».`;
-    appendLog('ERROR', message);
+    runDetails.lastExit = `Ошибка установки Java: ${error?.message || 'неизвестная ошибка'}`;
+    appendLog('JAVA INSTALL ERROR', error?.stack || error?.message || 'Не удалось установить Java runtime');
     const diagnostics = await getDiagnostics();
+    const message = error?.message || 'Не удалось скачать и установить подходящую Java с серверов Mojang.';
     send('launcher:diagnostics', diagnostics);
-    send('launcher:crash', { title: 'Не найдена Java', message, exitCode: '—', logs: diagnostics.logs });
-    send('launcher:progress', { stage: 'error', message });
-    throw new Error(message);
-  }
-
-  const requiredMajor = await requiredJavaMajor(version);
-  if (requiredMajor && java.major && java.major < requiredMajor) {
-    launching = false;
-    runDetails.lastExit = 'Ошибка: неподходящая версия Java';
-    const message = `Minecraft ${version} требует Java ${requiredMajor} или новее, а сейчас выбрана Java ${java.major}. Измени Java в разделе «Тех. журнал».`;
-    appendLog('ERROR', message);
-    const diagnostics = await getDiagnostics();
-    send('launcher:diagnostics', diagnostics);
-    send('launcher:crash', { title: 'Неподходящая версия Java', message, exitCode: '—', logs: diagnostics.logs });
+    send('launcher:crash', { title: 'Не удалось установить Java', message, exitCode: '—', logs: diagnostics.logs });
     send('launcher:progress', { stage: 'error', message });
     throw new Error(message);
   }
@@ -334,9 +450,10 @@ ipcMain.handle('launcher:launch', async (_event, settings) => {
     const child = await launcher.launch({
       authorization: Authenticator.getAuth(nickname),
       root: GAME_ROOT,
-      javaPath: savedSettings.javaPath,
-      version: { number: version, type: versionType },
-      memory: { max: `${memoryGB}G`, min: '1G' }
+      javaPath,
+      version: { number: version, type: versionType, ...(profile?.loaderProfileId ? { custom: profile.loaderProfileId } : {}) },
+      memory: { max: `${memoryGB}G`, min: '1G' },
+      overrides: profile ? { gameDirectory } : undefined
     });
     if (!child) throw new Error(launchFailure || 'Minecraft не запустился. Проверь технический журнал и выбранную Java.');
     childStarted = true;
@@ -401,6 +518,7 @@ ipcMain.handle('launcher:launch', async (_event, settings) => {
 });
 
 app.whenReady().then(() => {
+  readSettings();
   createWindow();
   app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); });
 });

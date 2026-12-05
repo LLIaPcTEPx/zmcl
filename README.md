@@ -11,7 +11,9 @@ npm install
 npm start
 ```
 
-На Windows папка игры: `%APPDATA%\.zmcl` (обычно `C:\Users\<имя>\AppData\Roaming\.zmcl`). На macOS/Linux используется `~/.zmcl`. Для запуска игры Java должна быть установлена и доступна через `PATH`; подходящая версия Java зависит от выбранной версии Minecraft. В «Настройках» можно регулировать RAM ползунком, а в разделе «Тех. журнал» выбрать `java.exe`, посмотреть логи и crash-report. Логи лаунчера и Minecraft сохраняются в `%APPDATA%\.zmcl\logs`.
+На Windows папка игры: `%APPDATA%\.zmcl` (обычно `C:\Users\<имя>\AppData\Roaming\.zmcl`). На macOS/Linux используется `~/.zmcl`. Если установленная Java не подходит версии Minecraft, лаунчер автоматически скачает подходящий официальный Mojang runtime. В «Настройках» можно регулировать RAM ползунком и выбрать источники контента. Раздел «Тех. журнал» показывает логи и crash-report. Логи лаунчера и Minecraft сохраняются в `%APPDATA%\.zmcl\logs`.
+
+Кнопка «Создать сборку» создаёт отдельный профиль Minecraft с Vanilla, Fabric, Forge, NeoForge, Quilt или OptiFine. OptiFine устанавливается из выбранного пользователем installer-файла. В редакторе сборки доступны моды, шейдеры и ресурс-паки из Modrinth и CurseForge; для CurseForge нужен API-ключ, который можно сохранить в системном шифрованном хранилище. Для каждой сборки автоматически создаются свои папки `mods`, `shaderpacks`, `resourcepacks`, `config` и `saves`.
 
 ## Сборка установщика Windows
 
