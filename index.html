@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#0c100e" />
+    <meta name="description" content="Zakam Minecraft Launcher — запускай Minecraft быстро и просто." />
+    <title>Zakam Minecraft Launcher</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+    <link rel="stylesheet" href="./src/styles.css" />
+  </head>
+  <body>
+    <div class="app-shell">
+      <aside class="sidebar">
+        <a class="brand" href="#" aria-label="Zakam Launcher">
+          <span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></span>
+          <span class="brand-name">zakam<span>launcher</span></span>
+        </a>
+        <div class="side-label">МЕНЮ</div>
+        <nav class="nav-list" aria-label="Основное меню">
+          <button class="nav-item active" data-page="play"><span class="nav-icon">◈</span>Главная</button>
+          <button class="nav-item" data-page="library"><span class="nav-icon">▤</span>Библиотека <span class="nav-count" id="library-count">0</span></button>
+          <button class="nav-item" data-page="settings"><span class="nav-icon">⚙</span>Настройки</button>
+        </nav>
+        <div class="sidebar-bottom">
+          <div class="online-card"><span class="online-dot"></span><div><b>Всё готово</b><small>Лаунчер работает</small></div></div>
+          <div class="sidebar-version">ZAKAM LAUNCHER <span>v1.0.0</span></div>
+        </div>
+      </aside>
+
+      <main class="main-content">
+        <header class="topbar">
+          <div class="breadcrumb"><span>ZAKAM</span><b>/</b><span id="crumb-current">ГЛАВНАЯ</span></div>
+          <div class="top-right"><span class="connection"><i></i> ОФЛАЙН-ПРОФИЛЬ</span><div class="avatar" id="top-avatar">?</div></div>
+        </header>
+
+        <section class="page active" id="page-play">
+          <div class="hero">
+            <div class="hero-grid" aria-hidden="true"></div>
+            <div class="hero-copy">
+              <div class="eyebrow"><span class="spark">✳</span> ТВОЙ МИР. ТВОИ ПРАВИЛА.</div>
+              <h1>Время<br /><em>играть.</em></h1>
+              <p>Выбери версию, задай ник — и отправляйся<br class="desktop-break" /> исследовать свой мир.</p>
+              <div class="hero-meta"><span class="meta-pill"><i class="green-dot"></i> Java Edition</span><span class="meta-separator">·</span><span>Официальные файлы Minecraft</span></div>
+            </div>
+            <div class="hero-art" aria-hidden="true">
+              <div class="orbit orbit-one"></div><div class="orbit orbit-two"></div>
+              <div class="cube cube-back"><i></i></div>
+              <div class="cube cube-front"><i></i><b></b></div>
+              <div class="pixel pixel-a"></div><div class="pixel pixel-b"></div><div class="pixel pixel-c"></div>
+              <span class="art-caption">BUILD YOUR<br />OWN WORLD</span>
+            </div>
+            <div class="hero-index">01 <span>/</span> 03</div>
+          </div>
+
+          <div class="welcome-row"><div><div class="section-kicker">ТВОЯ ИГРА НАЧИНАЕТСЯ ЗДЕСЬ</div><h2 id="greeting">Добро пожаловать<span>.</span></h2></div><div class="saved-badge"><i></i> НАСТРОЙКИ СОХРАНЯЮТСЯ</div></div>
+          <div class="setup-grid">
+            <section class="panel profile-panel">
+              <div class="panel-heading"><div class="step">01</div><div><h3>Профиль игрока</h3><p>Как тебя будут звать в игре?</p></div></div>
+              <label class="field-label" for="nickname">ИГРОВОЙ НИК</label>
+              <div class="input-wrap"><span class="input-user">♙</span><input id="nickname" type="text" maxlength="16" autocomplete="nickname" placeholder="Например, ZakamPlayer" /><span class="char-count" id="char-count">0 / 16</span></div>
+              <div class="field-hint"><span class="hint-icon">i</span> От 3 до 16 символов: латинские буквы, цифры и _</div>
+              <div class="offline-note"><span class="offline-icon">◉</span><span><b>Офлайн-аккаунт</b><small>Вход без Microsoft. Для серверов с лицензией нужен официальный аккаунт.</small></span></div>
+            </section>
+            <section class="panel version-panel">
+              <div class="panel-heading"><div class="step">02</div><div><h3>Версия Minecraft</h3><p>Выбери сборку для запуска</p></div></div>
+              <label class="field-label" for="version-select">ДОСТУПНЫЕ ВЕРСИИ <span class="source-label"><i></i> MOJANG</span></label>
+              <div class="select-wrap"><span class="version-cube">▦</span><select id="version-select" aria-label="Версия Minecraft"><option value="">Загружаем версии…</option></select><span class="select-arrow">⌄</span></div>
+              <div class="version-info"><span class="stable-mark">✓</span><span id="version-description">Релизная версия — стабильная игра без сюрпризов.</span></div>
+              <button class="text-button" id="show-snapshots">＋ Показать снапшоты и старые версии</button>
+            </section>
+          </div>
+          <section class="launch-panel">
+            <div class="launch-info"><div class="launch-icon"><span>▶</span></div><div><div class="launch-title">Всё готово к запуску?</div><div class="launch-subtitle" id="launch-subtitle">Выбери ник и версию Minecraft</div></div></div>
+            <button class="launch-button" id="launch-button"><span>ЗАПУСТИТЬ ИГРУ</span><b>↗</b></button>
+          </section>
+          <section class="progress-panel hidden" id="progress-panel"><div class="progress-head"><div><span class="progress-orb"></span><b id="progress-title">Подготовка игры…</b></div><span id="progress-state">0%</span></div><div class="progress-track"><span id="progress-fill"></span></div><p id="progress-detail">Это может занять несколько минут при первой установке.</p></section>
+          <div class="bottom-row"><div class="install-location"><span class="folder-icon">▱</span><span>ПАПКА ИГРЫ</span><code id="install-path">%APPDATA%\.zmcl</code><button id="open-folder" title="Открыть папку игры" aria-label="Открыть папку">↗</button></div><div class="source-note"><span>◈</span> Нужна установленная Java · Файлы с серверов Mojang</div></div>
+          <div class="demo-banner hidden" id="demo-banner">Предпросмотр интерфейса. Для загрузки и запуска игры установи настольную версию лаунчера.</div>
+        </section>
+
+        <section class="page subpage" id="page-library">
+          <div class="page-heading"><div class="section-kicker">ТВОИ УСТАНОВКИ</div><h1>Библиотека<span>.</span></h1><p>Установленные версии Minecraft на этом устройстве.</p></div>
+          <div class="library-empty" id="library-list"><div class="empty-cube">▦</div><h2>Здесь пока пусто</h2><p>Установи свою первую версию Minecraft — она появится здесь.</p><button class="outline-button" data-go="play">Выбрать версию <span>→</span></button></div>
+        </section>
+
+        <section class="page subpage" id="page-settings">
+          <div class="page-heading"><div class="section-kicker">ПОД СЕБЯ</div><h1>Настройки<span>.</span></h1><p>Настрой лаунчер так, как удобно тебе.</p></div>
+          <section class="panel settings-panel"><div class="settings-line"><div><b>Память для игры</b><small>Максимальный объём RAM, выделяемый Minecraft.</small></div><select id="memory-select" class="memory-select"><option value="2G">2 ГБ</option><option value="4G" selected>4 ГБ</option><option value="6G">6 ГБ</option><option value="8G">8 ГБ</option></select></div><div class="settings-line"><div><b>Профиль по умолчанию</b><small>Ник автоматически сохраняется на этом устройстве.</small></div><span class="settings-status"><i></i> Включено</span></div><div class="settings-line"><div><b>Папка установки</b><small id="settings-path">%APPDATA%\.zmcl</small></div><button class="outline-button small" id="settings-folder">Открыть папку ↗</button></div></section>
+          <div class="about-card"><div class="about-mark"><span class="brand-mark"><i></i><i></i><i></i><i></i><i></i><i></i></span></div><div><b>Zakam Minecraft Launcher</b><p>Лёгкий лаунчер Minecraft Java Edition с офлайн-профилем.</p><small>Скачивание идёт из официального манифеста Mojang. Minecraft — товарный знак Mojang AB.</small></div><span class="about-version">v1.0.0</span></div>
+        </section>
+        <footer class="footer"><span>СДЕЛАНО ДЛЯ ЛЮБИТЕЛЕЙ СТРОИТЬ <b>✳</b></span><span>НЕОФИЦИАЛЬНЫЙ ЛАУНЧЕР <i>·</i> НЕ СВЯЗАН С MOJANG</span></footer>
+      </main>
+    </div>
+    <div class="toast" id="toast" role="status"></div>
+    <script type="module" src="./src/renderer.js"></script>
+  </body>
+</html>
