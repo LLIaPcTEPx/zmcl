@@ -1,0 +1,41 @@
+{
+  "name": "zakam-minecraft-launcher",
+  "version": "1.0.0",
+  "description": "Zakam Minecraft Launcher — простой лаунчер Minecraft с офлайн-профилем",
+  "main": "src/main.js",
+  "author": "Zakam",
+  "license": "MIT",
+  "scripts": {
+    "start": "electron .",
+    "preview": "vite --host 0.0.0.0",
+    "dist:win": "electron-builder --win nsis"
+  },
+  "dependencies": {
+    "@xmcl/installer": "6.1.2",
+    "minecraft-launcher-core": "^3.18.2"
+  },
+  "devDependencies": {
+    "electron": "^45.6.1",
+    "electron-builder": "^26.18.0",
+    "vite": "^8.4.1"
+  },
+  "build": {
+    "appId": "ru.zakam.zmcl",
+    "productName": "Zakam Minecraft Launcher",
+    "files": [
+      "src/**/*",
+      "index.html",
+      "package.json",
+      "node_modules/**/*"
+    ],
+    "win": {
+      "target": [
+        "nsis"
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true
+    }
+  }
+}
