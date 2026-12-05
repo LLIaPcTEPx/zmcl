@@ -11,7 +11,7 @@ npm install
 npm start
 ```
 
-На Windows папка игры: `%APPDATA%\.zmcl` (обычно `C:\Users\<имя>\AppData\Roaming\.zmcl`). На macOS/Linux используется `~/.zmcl`. Для запуска игры Java должна быть установлена и доступна через `PATH`; подходящая версия Java зависит от выбранной версии Minecraft.
+На Windows папка игры: `%APPDATA%\.zmcl` (обычно `C:\Users\<имя>\AppData\Roaming\.zmcl`). На macOS/Linux используется `~/.zmcl`. Для запуска игры Java должна быть установлена и доступна через `PATH`; подходящая версия Java зависит от выбранной версии Minecraft. В «Настройках» можно регулировать RAM ползунком, а в разделе «Тех. журнал» выбрать `java.exe`, посмотреть логи и crash-report. Логи лаунчера и Minecraft сохраняются в `%APPDATA%\.zmcl\logs`.
 
 ## Сборка установщика Windows
 

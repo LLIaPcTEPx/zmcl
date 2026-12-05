@@ -3,11 +3,14 @@ const $ = (selector) => document.querySelector(selector);
 const nicknameInput = $('#nickname');
 const versionSelect = $('#version-select');
 const launchButton = $('#launch-button');
+const memoryRange = $('#memory-range');
 const toast = $('#toast');
 let manifestVersions = [];
 let showAllVersions = false;
 let installedVersions = [];
 let toastTimer;
+let logLines = [];
+let systemMemoryGB = 8;
 
 function notify(message) {
   toast.textContent = message;
@@ -23,13 +26,33 @@ function updateNickname() {
   $('#char-count').textContent = `${nicknameInput.value.length} / 16`;
   $('#top-avatar').textContent = name ? name.slice(0, 1).toUpperCase() : '?';
   $('#greeting').innerHTML = name ? `С возвращением, ${escapeHtml(name)}<span>.</span>` : 'Добро пожаловать<span>.</span>';
-  $('#launch-subtitle').textContent = name && versionSelect.value ? `${name} · Minecraft ${versionSelect.value}` : 'Выбери ник и версию Minecraft';
+  const memory = memoryRange?.value || '4';
+  $('#launch-subtitle').textContent = name && versionSelect.value
+    ? `${name} · Minecraft ${versionSelect.value} · RAM ${memory} ГБ`
+    : 'Выбери ник и версию Minecraft';
   localStorage.setItem('zmcl.nickname', nicknameInput.value);
 }
 function escapeHtml(text) {
   const node = document.createElement('span');
   node.textContent = text;
   return node.innerHTML;
+}
+function configureMemory(totalGB) {
+  systemMemoryGB = Math.max(1, Number(totalGB) || 8);
+  const max = Math.max(1, Math.min(16, Math.floor(systemMemoryGB) - 1));
+  memoryRange.max = String(max);
+  $('#memory-max-label').textContent = `${max} ГБ`;
+  const saved = Number(localStorage.getItem('zmcl.memory')) || Math.min(4, max);
+  memoryRange.value = String(Math.min(max, Math.max(1, saved)));
+  updateMemoryLabel();
+  $('#memory-system-hint').textContent = `ОЗУ компьютера: около ${systemMemoryGB} ГБ. Максимум оставляет не менее 1 ГБ системе.`;
+}
+function updateMemoryLabel() {
+  const value = Number(memoryRange.value) || 1;
+  $('#memory-value').textContent = `${value} ГБ`;
+  memoryRange.style.setProperty('--range-progress', `${((value - 1) / Math.max(1, Number(memoryRange.max) - 1)) * 100}%`);
+  localStorage.setItem('zmcl.memory', String(value));
+  updateNickname();
 }
 function isRecentVersion(item) {
   if (item.type !== 'release') return false;
@@ -41,8 +64,7 @@ function renderVersions(preferred) {
   const list = showAllVersions ? manifestVersions : manifestVersions.filter(isRecentVersion);
   versionSelect.replaceChildren();
   if (!list.length) {
-    const option = new Option('Версии пока недоступны', '');
-    versionSelect.add(option);
+    versionSelect.add(new Option('Версии пока недоступны', ''));
     return;
   }
   for (const item of list) {
@@ -52,7 +74,6 @@ function renderVersions(preferred) {
   const selected = list.find((item) => item.id === lastValue) || list[0];
   versionSelect.value = selected.id;
   updateVersionHint(selected);
-  updateNickname();
 }
 function updateVersionHint(selected) {
   const version = selected || manifestVersions.find((entry) => entry.id === versionSelect.value);
@@ -106,7 +127,44 @@ function updateInstalled(list = []) {
 function navigate(page) {
   document.querySelectorAll('.nav-item').forEach((button) => button.classList.toggle('active', button.dataset.page === page));
   document.querySelectorAll('.page').forEach((section) => section.classList.toggle('active', section.id === `page-${page}`));
-  $('#crumb-current').textContent = ({ play: 'ГЛАВНАЯ', library: 'БИБЛИОТЕКА', settings: 'НАСТРОЙКИ' })[page] || 'ГЛАВНАЯ';
+  $('#crumb-current').textContent = ({ play: 'ГЛАВНАЯ', library: 'БИБЛИОТЕКА', settings: 'НАСТРОЙКИ', diagnostics: 'ТЕХ. ЖУРНАЛ' })[page] || 'ГЛАВНАЯ';
+  if (page === 'diagnostics') refreshDiagnostics();
+}
+function renderDiagnostics(data) {
+  if (!data) return;
+  $('#diag-java-version').textContent = data.javaVersion || 'Не проверена';
+  $('#diag-java-path').textContent = data.javaPath || 'java';
+  $('#java-path-value').textContent = data.javaPath || 'java';
+  $('#diag-memory').textContent = data.memory || `${memoryRange.value} ГБ (настроено)`;
+  $('#diag-system-memory').textContent = `Система: около ${data.systemMemoryGB || systemMemoryGB} ГБ ОЗУ`;
+  $('#diag-game-version').textContent = data.version || '—';
+  $('#diag-exit-status').textContent = data.lastExit || 'Пока запусков не было';
+  $('#logs-location').textContent = data.latestLogPath ? `Лог игры: ${data.latestLogPath}` : 'Логи Minecraft и лаунчера';
+  if (data.logs) {
+    const combined = data.logs.split('\n');
+    logLines = combined.slice(-5000);
+    $('#diagnostics-log').textContent = logLines.join('\n');
+    $('#diagnostics-log').scrollTop = $('#diagnostics-log').scrollHeight;
+  }
+  if (data.systemMemoryGB) configureMemory(data.systemMemoryGB);
+  updateNickname();
+}
+async function refreshDiagnostics() {
+  if (!desktop) {
+    $('#diagnostics-log').textContent = 'Технические логи доступны в настольной версии лаунчера.';
+    return;
+  }
+  try { renderDiagnostics(await window.zakam.getDiagnostics()); }
+  catch (error) { notify(`Не удалось прочитать логи: ${error.message}`); }
+}
+function showCrash(payload) {
+  if (!payload) return;
+  $('#crash-title').textContent = payload.title || 'Minecraft вылетел';
+  $('#crash-message').textContent = payload.message || 'Игра завершилась с ошибкой.';
+  $('#crash-code').textContent = `Код завершения: ${payload.exitCode ?? '—'}${payload.signal ? ` · сигнал ${payload.signal}` : ''}`;
+  const logs = payload.logs || 'Логи отсутствуют. Открой папку логов и проверь latest.log или crash-reports.';
+  $('#crash-log').textContent = logs.split('\n').slice(-65).join('\n');
+  $('#crash-overlay').classList.remove('hidden');
 }
 function progress(payload) {
   const panel = $('#progress-panel');
@@ -114,7 +172,15 @@ function progress(payload) {
     panel.classList.add('hidden');
     launchButton.disabled = false;
     $('#launch-button span').textContent = 'ЗАПУСТИТЬ ИГРУ';
-    $('#launch-subtitle').textContent = payload.message;
+    $('#launch-subtitle').textContent = 'Игра закрыта. Можно запустить снова.';
+    updateInstalled(payload.installed || installedVersions);
+    return;
+  }
+  if (payload.stage === 'crash') {
+    panel.classList.add('hidden');
+    launchButton.disabled = false;
+    $('#launch-button span').textContent = 'ЗАПУСТИТЬ ЕЩЁ РАЗ';
+    $('#launch-subtitle').textContent = 'Игра вылетела — открой тех. журнал';
     updateInstalled(payload.installed || installedVersions);
     return;
   }
@@ -137,12 +203,18 @@ function progress(payload) {
     launchButton.disabled = false;
     $('#launch-button span').textContent = 'ПОВТОРИТЬ ЗАПУСК';
     $('#progress-detail').textContent = message;
-    notify(message);
   }
+}
+function appendLiveLog(line) {
+  logLines.push(String(line));
+  if (logLines.length > 5000) logLines = logLines.slice(-5000);
+  const view = $('#diagnostics-log');
+  view.textContent = logLines.join('\n');
+  view.scrollTop = view.scrollHeight;
 }
 
 nicknameInput.value = localStorage.getItem('zmcl.nickname') || '';
-$('#memory-select').value = localStorage.getItem('zmcl.memory') || '4G';
+configureMemory(8);
 updateNickname();
 $('#install-path').textContent = '%APPDATA%\\.zmcl';
 $('#settings-path').textContent = '%APPDATA%\\.zmcl';
@@ -153,15 +225,25 @@ if (desktop) {
     $('#install-path').textContent = prettyPath(state.root);
     $('#settings-path').textContent = prettyPath(state.root);
     updateInstalled(state.installed);
+    if (state.systemMemoryGB) configureMemory(state.systemMemoryGB);
+    $('#java-path-value').textContent = state.javaPath || 'java';
+    $('#diag-java-path').textContent = state.javaPath || 'java';
+    refreshDiagnostics();
   }).catch(() => {});
   window.zakam.onProgress(progress);
+  window.zakam.onDiagnostics(renderDiagnostics);
+  window.zakam.onCrash((payload) => {
+    showCrash(payload);
+    refreshDiagnostics();
+  });
+  window.zakam.onLogLine(appendLiveLog);
 } else {
   updateInstalled([]);
 }
 
 nicknameInput.addEventListener('input', updateNickname);
 versionSelect.addEventListener('change', () => updateVersionHint());
-$('#memory-select').addEventListener('change', (event) => localStorage.setItem('zmcl.memory', event.target.value));
+memoryRange.addEventListener('input', updateMemoryLabel);
 $('#show-snapshots').addEventListener('click', (event) => {
   showAllVersions = !showAllVersions;
   event.currentTarget.textContent = showAllVersions ? '− Скрыть снапшоты и старые версии' : '＋ Показать снапшоты и старые версии';
@@ -180,6 +262,50 @@ $('#settings-folder').addEventListener('click', async () => {
   if (!desktop) return notify('Папка установки доступна в настольной версии лаунчера.');
   try { await window.zakam.openFolder(); } catch (error) { notify(error.message); }
 });
+$('#refresh-diagnostics').addEventListener('click', refreshDiagnostics);
+$('#open-logs').addEventListener('click', async () => {
+  if (!desktop) return notify('Папка логов доступна в настольной версии лаунчера.');
+  try { await window.zakam.openLogs(); } catch (error) { notify(error.message); }
+});
+$('#crash-open-logs').addEventListener('click', async () => {
+  $('#crash-overlay').classList.add('hidden');
+  try { if (desktop) await window.zakam.openLogs(); } catch (error) { notify(error.message); }
+});
+async function copyLog() {
+  if (!desktop) return notify('Копирование логов доступно в настольном лаунчере.');
+  try {
+    await window.zakam.copyLogs();
+    notify('Лог скопирован в буфер обмена.');
+  } catch (error) { notify(`Не удалось скопировать лог: ${error.message}`); }
+}
+$('#copy-logs').addEventListener('click', copyLog);
+$('#crash-copy-logs').addEventListener('click', copyLog);
+$('#crash-close').addEventListener('click', () => $('#crash-overlay').classList.add('hidden'));
+$('#crash-overlay').addEventListener('click', (event) => {
+  if (event.target.id === 'crash-overlay') event.currentTarget.classList.add('hidden');
+});
+$('#java-browse').addEventListener('click', async () => {
+  if (!desktop) return notify('Выбор Java доступен в настольной версии лаунчера.');
+  try {
+    const result = await window.zakam.selectJava();
+    if (result.canceled) return;
+    $('#java-path-value').textContent = result.javaPath;
+    $('#diag-java-path').textContent = result.javaPath;
+    $('#diag-java-version').textContent = result.javaVersion || 'Java не найдена';
+    notify(result.valid ? `Java выбрана: ${result.javaVersion}` : 'Файл выбран, но Java не запустилась. Проверь путь.');
+    refreshDiagnostics();
+  } catch (error) { notify(`Не удалось выбрать Java: ${error.message}`); }
+});
+$('#java-reset').addEventListener('click', async () => {
+  if (!desktop) return notify('Настройка Java доступна в настольной версии лаунчера.');
+  try {
+    const result = await window.zakam.resetJava();
+    $('#java-path-value').textContent = result.javaPath;
+    $('#diag-java-path').textContent = result.javaPath;
+    notify('Используется системная Java из PATH.');
+    refreshDiagnostics();
+  } catch (error) { notify(error.message); }
+});
 launchButton.addEventListener('click', async () => {
   if (!desktop) return notify('Чтобы скачать и запустить Minecraft, открой настольную версию Zakam Launcher.');
   const nickname = nicknameInput.value.trim();
@@ -197,7 +323,7 @@ launchButton.addEventListener('click', async () => {
   $('#progress-state').textContent = 'СТАРТ';
   const selected = manifestVersions.find((item) => item.id === versionSelect.value);
   try {
-    await window.zakam.launch({ nickname, version: versionSelect.value, versionType: selected?.type || 'release', memory: $('#memory-select').value });
+    await window.zakam.launch({ nickname, version: versionSelect.value, versionType: selected?.type || 'release', memory: Number(memoryRange.value) });
     launchButton.disabled = false;
   } catch (error) {
     launchButton.disabled = false;

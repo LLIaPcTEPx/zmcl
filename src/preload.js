@@ -3,12 +3,22 @@ const { contextBridge, ipcRenderer } = require('electron');
 contextBridge.exposeInMainWorld('zakam', {
   isDesktop: true,
   getState: () => ipcRenderer.invoke('launcher:get-state'),
+  getDiagnostics: () => ipcRenderer.invoke('launcher:get-diagnostics'),
   getVersions: () => ipcRenderer.invoke('launcher:get-versions'),
   launch: (settings) => ipcRenderer.invoke('launcher:launch', settings),
   openFolder: () => ipcRenderer.invoke('launcher:open-folder'),
-  onProgress: (callback) => {
-    const listener = (_event, payload) => callback(payload);
-    ipcRenderer.on('launcher:progress', listener);
-    return () => ipcRenderer.removeListener('launcher:progress', listener);
-  }
+  openLogs: () => ipcRenderer.invoke('launcher:open-logs'),
+  copyLogs: () => ipcRenderer.invoke('launcher:copy-logs'),
+  selectJava: () => ipcRenderer.invoke('launcher:select-java'),
+  resetJava: () => ipcRenderer.invoke('launcher:reset-java'),
+  onProgress: (callback) => subscribe('launcher:progress', callback),
+  onDiagnostics: (callback) => subscribe('launcher:diagnostics', callback),
+  onLogLine: (callback) => subscribe('launcher:log-line', callback),
+  onCrash: (callback) => subscribe('launcher:crash', callback)
 });
+
+function subscribe(channel, callback) {
+  const listener = (_event, payload) => callback(payload);
+  ipcRenderer.on(channel, listener);
+  return () => ipcRenderer.removeListener(channel, listener);
+}
